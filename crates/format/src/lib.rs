@@ -269,6 +269,60 @@ mod tests {
         assert!(decode(&serde_json::to_vec(&file).unwrap()).is_err());
     }
 
+    /// Schema 23 caption box settings: a project that has all four survives a save and reopen with each unchanged,
+    /// even though this build does not edit or draw them yet, and a style saved without them gets the defaults.
+    #[test]
+    fn caption_box_settings_survive_save_and_reopen() {
+        use filmcraft_project::{CaptionBoxMode, CaptionFormat, CaptionStyle, CaptionTrack, TrackId};
+        let mut p = Project::new("Captions");
+        let id = p.new_sequence("Cut", filmcraft_project::SequenceSettings::default(), 1, 1, None);
+        let mut track = CaptionTrack::new(TrackId(900), "Subtitles".into(), CaptionFormat::Subtitle);
+        track.style.max_width = 0.54;
+        track.style.background_padding = Some([100.0, 6.0]);
+        track.style.corner_radius = 8.0;
+        track.style.box_mode = CaptionBoxMode::Block;
+        let set = track.style.clone();
+        p.sequence_mut(id).unwrap().caption_tracks.push(track);
+        let style = |l: &Loaded| l.project.sequence(id).unwrap().caption_tracks[0].style.clone();
+
+        let bytes = encode(&p, false);
+        let file: Value = serde_json::from_slice(&bytes).unwrap();
+        assert!(file["schema_version"].as_u64() >= Some(23), "written as schema {}", file["schema_version"]);
+        let reopened = decode(&bytes).unwrap();
+        assert_eq!(style(&reopened), set);
+        // and through a second save, as when the file is opened, edited elsewhere and saved again
+        assert_eq!(style(&decode(&encode(&reopened.project, false)).unwrap()), set);
+
+        let mut legacy = file;
+        let saved = legacy["project"]["items"][id.0.to_string()]["kind"]["Sequence"]["caption_tracks"][0]["style"].as_object_mut().unwrap();
+        for key in ["max_width", "background_padding", "corner_radius", "box_mode"] {
+            assert!(saved.remove(key).is_some(), "{key} is saved in the caption style");
+        }
+        assert_eq!(style(&decode(&serde_json::to_vec(&legacy).unwrap()).unwrap()), CaptionStyle::default());
+    }
+
+    /// A caption style written by another schema 23 build, with all four box settings, keeps them through this
+    /// build's open and save, so a build that does not edit them yet cannot erase them.
+    #[test]
+    fn caption_box_settings_from_another_build_survive_a_save() {
+        let mut p = Project::new("Captions");
+        let id = p.new_sequence("Cut", filmcraft_project::SequenceSettings::default(), 1, 1, None);
+        let track = filmcraft_project::CaptionTrack::new(filmcraft_project::TrackId(900), "Subtitles".into(), filmcraft_project::CaptionFormat::Subtitle);
+        p.sequence_mut(id).unwrap().caption_tracks.push(track);
+        let mut file: Value = serde_json::from_slice(&encode(&p, false)).unwrap();
+        let set = serde_json::json!({"max_width": 0.54, "background_padding": [100.0, 6.0], "corner_radius": 8.0, "box_mode": "Block"});
+        let style = file["project"]["items"][id.0.to_string()]["kind"]["Sequence"]["caption_tracks"][0]["style"].as_object_mut().unwrap();
+        for (key, value) in set.as_object().unwrap() {
+            style.insert(key.clone(), value.clone());
+        }
+        let resaved = encode(&decode(&serde_json::to_vec(&file).unwrap()).unwrap().project, false);
+        let back: Value = serde_json::from_slice(&resaved).unwrap();
+        let style = &back["project"]["items"][id.0.to_string()]["kind"]["Sequence"]["caption_tracks"][0]["style"];
+        for (key, value) in set.as_object().unwrap() {
+            assert_eq!(&style[key], value, "{key} survives the save");
+        }
+    }
+
     #[test]
     fn damaged_sequence_settings_are_rejected_before_rendering() {
         let mut p = Project::new("Invalid sequence");

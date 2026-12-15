@@ -70,6 +70,16 @@ pub enum CaptionAnchor {
     Bottom,
 }
 
+/// How the caption background box is drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum CaptionBoxMode {
+    /// One box behind each line, as wide as that line.
+    #[default]
+    Line,
+    /// One box around the whole caption, as wide as its longest line.
+    Block,
+}
+
 /// Track-level caption style (Premiere's caption track style / Essential Graphics text settings).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -96,6 +106,18 @@ pub struct CaptionStyle {
     /// Font style within the family (`Regular`, `Medium`, `SemiBold`, `Bold Italic`…), resolved
     /// like graphic text: the nearest weight when the family has no face of that name.
     pub font_style: String,
+    // Caption box settings (schema 23). This build keeps them as read and writes them back unchanged, so a project
+    // saved by a build that edits them does not lose them here; it does not apply them yet.
+    /// Width lines wrap at, as a fraction of the frame width (0.05–1).
+    pub max_width: f32,
+    /// Background padding around the text in pixels at 1080 lines, `[left and right, top and
+    /// bottom]`. `None` keeps the automatic padding: 0.3 × the font size left and right, none above
+    /// or below.
+    pub background_padding: Option<[f32; 2]>,
+    /// Background corner radius in pixels at 1080 lines (0 = square), capped at half the box.
+    pub corner_radius: f32,
+    /// One background box per line, or one around the whole caption.
+    pub box_mode: CaptionBoxMode,
 }
 
 impl Default for CaptionStyle {
@@ -113,6 +135,10 @@ impl Default for CaptionStyle {
             outline: 0.0,
             outline_color: [0, 0, 0, 255],
             font_style: "SemiBold".into(),
+            max_width: 0.9,
+            background_padding: None,
+            corner_radius: 0.0,
+            box_mode: CaptionBoxMode::Line,
         }
     }
 }
